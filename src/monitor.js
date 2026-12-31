@@ -247,6 +247,9 @@ export function normalizeAds(ads, limits) {
                 }
             }
             if (!group.expectedDomain && expected.domain) group.expectedDomain = expected.domain;
+            if (group.shopify && shopify && (group.shopify.productKey !== shopify.productKey || group.shopify.variantId !== shopify.variantId)) {
+                errors.push({ index, error: 'conflicting_shopify_variants_for_destination' });
+            }
             if (!group.shopify && shopify) group.shopify = shopify;
         }
         group.ads.push({
@@ -352,7 +355,11 @@ export async function runMonitor(input, deps) {
     let linksCharged = 0;
     let linksBrowserCharged = 0;
     const hash = affiliate.inputHashValue;
-    const affilKey = affiliateSnapshotKey(hash);
+    // Separate task/user scopes and never reuse unscoped legacy affiliate snapshots.
+    const userId = deps.env?.APIFY_USER_ID;
+    const affiliateScope = scopeInfo.persistent ? scopeInfo.scope
+        : typeof userId === 'string' && userId.trim() ? `user:${userId.trim()}` : scopeInfo.scope;
+    const affilKey = affiliateSnapshotKey(hash, affiliateScope);
     const previousAffil = deps.affiliateStore ? await deps.affiliateStore.get(affilKey) : null;
 
     const flushMarginMs = 8000;
@@ -425,21 +432,20 @@ export async function runMonitor(input, deps) {
         let shopifyClassified = null;
         if (enableShopifyChecks && group.shopify) {
             const pk = group.shopify.productKey;
-            if (shopifyDone.has(pk)) {
-                shopifyClassified = shopifyDone.get(pk);
-            } else {
+            if (!shopifyDone.has(pk)) {
                 const productUrl = `https://${group.shopify.product.hostname}${group.shopify.product.productPath}`;
-                const shopifyFetch = await fetcher.fetch(productUrl);
-                shopifyClassified = classifyShopifyVariant({
-                    document: shopifyFetch.body,
-                    variantId: group.shopify.variantId,
-                    received: shopifyFetch.received,
-                    reason: shopifyFetch.reason,
-                    blocked: shopifyFetch.blocked,
-                    status: shopifyFetch.status,
-                });
-                shopifyDone.set(pk, shopifyClassified);
+                shopifyDone.set(pk, await fetcher.fetch(productUrl));
             }
+            // Cache the product response, not the result for its first selected variant.
+            const shopifyFetch = shopifyDone.get(pk);
+            shopifyClassified = classifyShopifyVariant({
+                document: shopifyFetch.body,
+                variantId: group.shopify.variantId,
+                received: shopifyFetch.received,
+                reason: shopifyFetch.reason,
+                blocked: shopifyFetch.blocked,
+                status: shopifyFetch.status,
+            });
         }
 
         await pushResult(group, classified, shopifyClassified, history.folded.get(group.key), redirectChain, tracking);
@@ -553,7 +559,13 @@ export async function runMonitor(input, deps) {
             if (charge.charged) shopifyCharged += 1;
         }
         const record = linkSnapshotRecord(rowBase);
-        affiliateLinks[group.key] = record;
+        // Preserve the last definitive baseline through blocked/timeout/unknown runs.
+        if (isUnknownStatus(record.destinationStatus)) {
+            const previousRecord = previousAffil?.links?.[group.key];
+            if (previousRecord && !isUnknownStatus(previousRecord.destinationStatus)) affiliateLinks[group.key] = previousRecord;
+        } else {
+            affiliateLinks[group.key] = record;
+        }
         rowBase.changeAlerts = compareAffiliateSnapshots(
             previousAffil && previousAffil.links && previousAffil.links[group.key]
                 ? { links: { [group.key]: previousAffil.links[group.key] } }
