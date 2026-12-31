@@ -97,7 +97,7 @@ export function parseProductUrl(raw) {
 }
 
 export function destinationKey(href) {
-    return href.toLowerCase();
+    return new URL(href).href; // Host is normalized by URL; path/query values are case-sensitive.
 }
 
 export function productIdentity(product) {
