@@ -72,7 +72,7 @@ Use this when you need to check tracking links as well as landing pages.
 - **Configurable validation:** pass `requiredParams` globally or per link (`name`, optional `expectedValue`, `aliases`, `severity`). `paramRules` supports per-hop `mayDrop` / `mayRename` rules and aliases. Built-in rules cover common Awin, Impact, CJ and Amazon-style hosts.
 - **Missing is not an automatic failure.** Default severity is `warning`. Networks legitimately consume or swap parameters (for example Awin `awinaffid` may become `awc`). Mark a rule `severity: "error"` only when a drop should fail the tracking check. Landing status and tracking status are separate fields.
 - **Expected destination:** `expectedDomain` still flags a final host outside the merchant domain you named.
-- **Change alerts:** the Actor stores a snapshot keyed by an input hash and, on the next run of the same watchlist, reports newly broken links, a changed final destination, or a changed parameter outcome.
+- **Change alerts:** the Actor compares definitive observations within the same task or user/watchlist scope. Blocked, timed-out, and unknown observations preserve the last definitive affiliate baseline and never generate change alerts. The first run after this upgrade establishes a fresh affiliate baseline; serialize runs of the same watchlist.
 - **Render modes:** `http` (default, fast) follows `Location` headers, and can follow meta-refresh plus simple `location.href` / `location.replace` assignments. `browser` uses a full headless render. The Store prefill stays on `http` and should finish in well under 2 minutes.
 - You can pass the same URLs as `ads` (existing input, fully backward compatible) or as `links` with a `url` field. Classic ads-only runs keep the previous behaviour, including robots.txt checks. Set `respectRobots: false` when you are inspecting specific tracking URLs you own and a network robots.txt would otherwise block the check.
 
@@ -129,7 +129,7 @@ A unique URL is never charged for both `destination-resolved` and a link-check e
 | `ads[].expectedDomain` | no | Final host must match this domain (or a subdomain of it). |
 | `ads[].requiredText` | no | All substrings must appear in the final HTML body. |
 | `ads[].forbiddenText` | no | Any substring present fails the assertion (e.g. `Sold out`). |
-| `ads[].shopifyProductUrl` + `variantId` | no | Together enable the Ajax product check for that variant. |
+| `ads[].shopifyProductUrl` + `variantId` | no | Together enable the Ajax product check for that variant. Distinct destinations can select different variants of one shared product; conflicting explicit variants for the exact same destination are rejected rather than silently selecting the first. |
 | `ads[].label` | no | Your own name for the row. Never sent to the destination. |
 | `enableShopifyChecks` | no | Default `true`. Set `false` to ignore Shopify fields. |
 | `previousSnapshot` | no | Paste `OUTPUT.snapshot` from an earlier run. |
