@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { isUnknownStatus } from './landing.js';
 import { destinationKey } from './urls.js';
 
 export const AFFILIATE_SNAPSHOT_PREFIX = 'AFFIL_SNAP_';
@@ -19,6 +20,10 @@ export function canonicalWatchlist(input) {
         url: String(item?.destinationUrl || item?.url || '').trim(),
         expectedDomain: item?.expectedDomain ?? null,
         requiredParams: item?.requiredParams ?? null,
+        requiredText: item?.requiredText ?? null,
+        forbiddenText: item?.forbiddenText ?? null,
+        shopifyProductUrl: item?.shopifyProductUrl ?? null,
+        variantId: item?.variantId ?? null,
         label: item?.label ?? null,
         adId: item?.adId ?? `ad-${index + 1}`,
     })).filter((item) => item.url);
@@ -36,8 +41,9 @@ export function inputHash(input) {
     return createHash('sha256').update(canonical, 'utf8').digest('hex').slice(0, 24);
 }
 
-export function affiliateSnapshotKey(hash) {
-    return `${AFFILIATE_SNAPSHOT_PREFIX}${hash}`;
+export function affiliateSnapshotKey(hash, scope) {
+    const scopedHash = createHash('sha256').update(JSON.stringify([scope, hash])).digest('hex');
+    return `${AFFILIATE_SNAPSHOT_PREFIX}${scopedHash}`;
 }
 
 export function buildAffiliateSnapshot({ inputHashValue, runId, checkedAt, links }) {
@@ -68,7 +74,7 @@ export function compareAffiliateSnapshots(previous, currentLinks) {
     const prevLinks = previous?.links && typeof previous.links === 'object' ? previous.links : {};
     for (const [key, current] of Object.entries(currentLinks || {})) {
         const prev = prevLinks[key];
-        if (!prev) continue;
+        if (!prev || isUnknownStatus(prev.destinationStatus) || isUnknownStatus(current.destinationStatus)) continue;
         if (!isBrokenStatus(prev.destinationStatus) && isBrokenStatus(current.destinationStatus)) {
             alerts.push({
                 type: 'newly_broken',
